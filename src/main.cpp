@@ -1,21 +1,17 @@
 #include <Arduino.h>
-#include <GxEPD2_BW.h>
-#include <SPI.h>
 #include <esp_system.h>
+#include <math.h>
 #include <Fonts/FreeSansBold18pt7b.h>
 #include <Fonts/FreeSansBold24pt7b.h>
 #include <Fonts/FreeSansBoldOblique12pt7b.h>
 
-#define PIN_CLK  8
-#define PIN_MOSI 9
-#define PIN_CS   7
-#define PIN_DC   6
-#define PIN_RST  5
-#define PIN_BUSY 4
-#define BTN_NEXT 0
+#include "PaperScreenConfig.h"
+#include "Paper3In7GDisplay.h"
 
-GxEPD2_BW<GxEPD2_154_D67, GxEPD2_154_D67::HEIGHT> display(
-  GxEPD2_154_D67(PIN_CS, PIN_DC, PIN_RST, PIN_BUSY));
+Paper3In7GDisplay display;
+
+static constexpr uint16_t PAPER_ACCENT = GxEPD_RED;
+static constexpr uint16_t PAPER_WARM = GxEPD_YELLOW;
 
 // 120x32 monochrome bitmap rendered from "口袋先知".
 static const uint8_t zhPocketProphet[480] PROGMEM = {
@@ -367,9 +363,9 @@ void drawZhText(int16_t x, int16_t y, const uint8_t *glyphs, uint8_t glyphCount,
 }
 
 void drawPageTitle(const uint8_t *glyphs, uint8_t glyphCount, const char *english) {
-  drawZhText(12, 10, glyphs, glyphCount, GxEPD_WHITE);
-  drawGfxText(12, 52, &FreeSansBoldOblique12pt7b, english, GxEPD_WHITE);
-  display.drawFastHLine(12, 60, 176, GxEPD_WHITE);
+  drawZhText(12, 10, glyphs, glyphCount, PAPER_ACCENT);
+  drawGfxText(12, 52, &FreeSansBoldOblique12pt7b, english, PAPER_WARM);
+  display.drawFastHLine(12, 60, 176, PAPER_WARM);
 }
 
 void drawDiePip(int16_t x, int16_t y) {
@@ -453,6 +449,108 @@ static const char *astroNotes[] = {
   "CALL IT LUCK", "CLEAR SIGNAL", "SMALL YES"
 };
 
+static const uint8_t deepseekUsageBars[] = {22, 35, 48, 44, 62, 59, 73};
+
+float normDeg(float angle) {
+  while (angle < 0) angle += 360.0f;
+  while (angle >= 360.0f) angle -= 360.0f;
+  return angle;
+}
+
+bool angleInSweep(float angle, float start, float sweep) {
+  const float delta = normDeg(angle - start);
+  return delta <= sweep;
+}
+
+void drawDonutSegment(int16_t cx, int16_t cy, int16_t outerR, int16_t innerR, float startDeg, float sweepDeg, uint16_t color) {
+  startDeg = normDeg(startDeg);
+  if (sweepDeg >= 360.0f) sweepDeg = 359.9f;
+
+  const int16_t outerSq = outerR * outerR;
+  const int16_t innerSq = innerR * innerR;
+  for (int16_t y = cy - outerR; y <= cy + outerR; y++) {
+    for (int16_t x = cx - outerR; x <= cx + outerR; x++) {
+      const int16_t dx = x - cx;
+      const int16_t dy = y - cy;
+      const int16_t distSq = dx * dx + dy * dy;
+      if (distSq < innerSq || distSq > outerSq) continue;
+
+      const float angle = normDeg(atan2f((float)dy, (float)dx) * 180.0f / PI + 90.0f);
+      if (angleInSweep(angle, startDeg, sweepDeg)) display.drawPixel(x, y, color);
+    }
+  }
+}
+
+void drawDonutGauge(int16_t cx, int16_t cy, uint8_t percent) {
+  drawDonutSegment(cx, cy, 34, 20, 0.0f, 360.0f, GxEPD_WHITE);
+  drawDonutSegment(cx, cy, 34, 20, 0.0f, percent * 3.6f, PAPER_ACCENT);
+  display.fillCircle(cx, cy, 18, GxEPD_BLACK);
+
+  char percentText[8];
+  snprintf(percentText, sizeof(percentText), "%u%%", percent);
+  drawStr(cx - 14, cy - 5, percentText, GxEPD_WHITE);
+}
+
+void drawBarChart(int16_t x, int16_t y, int16_t w, int16_t h, const uint8_t *values, uint8_t count) {
+  display.drawFastHLine(x, y + h, w, GxEPD_WHITE);
+  const int16_t gap = 3;
+  const int16_t barW = (w - gap * (count - 1)) / count;
+
+  for (uint8_t i = 0; i < count; i++) {
+    const int16_t barH = (h * values[i]) / 100;
+    uint16_t color = GxEPD_WHITE;
+    if (values[i] > 60) color = PAPER_ACCENT;
+    else if (values[i] > 40) color = PAPER_WARM;
+    display.fillRect(x + i * (barW + gap), y + h - barH, barW, barH, color);
+  }
+}
+
+void drawCalendarDay(int16_t x, int16_t y, uint8_t day, bool today) {
+  char dayText[3];
+  snprintf(dayText, sizeof(dayText), "%u", day);
+
+  if (today) {
+    display.fillRoundRect(x - 3, y - 4, 23, 20, 5, PAPER_ACCENT);
+    drawStr(x + (day < 10 ? 5 : 0), y, dayText, GxEPD_WHITE);
+  } else {
+    drawStr(x + (day < 10 ? 5 : 0), y, dayText, GxEPD_BLACK);
+  }
+}
+
+void pageCalendar() {
+  static const char *weekdays[] = {"S", "M", "T", "W", "T", "F", "S"};
+  static constexpr uint8_t daysInMonth = 31;
+  static constexpr uint8_t firstWeekday = 3; // July 1, 2026 is Wednesday.
+  static constexpr uint8_t today = 21;
+
+  display.setFullWindow();
+  display.firstPage();
+  do {
+    display.fillScreen(GxEPD_WHITE);
+
+    display.fillRect(0, 0, 200, 49, GxEPD_BLACK);
+    drawGfxText(12, 30, &FreeSansBoldOblique12pt7b, "JUL", PAPER_WARM);
+    drawGfxText(70, 31, &FreeSansBold18pt7b, "2026", GxEPD_WHITE);
+    display.fillCircle(181, 24, 7, PAPER_ACCENT);
+
+    for (uint8_t column = 0; column < 7; column++) {
+      uint16_t color = (column == 0 || column == 6) ? PAPER_ACCENT : GxEPD_BLACK;
+      drawStr(10 + column * 27, 58, weekdays[column], color);
+    }
+    display.drawFastHLine(8, 75, 184, PAPER_WARM);
+
+    for (uint8_t day = 1; day <= daysInMonth; day++) {
+      const uint8_t cell = firstWeekday + day - 1;
+      const uint8_t column = cell % 7;
+      const uint8_t row = cell / 7;
+      drawCalendarDay(8 + column * 27, 82 + row * 22, day, day == today);
+    }
+
+    display.fillRoundRect(8, 178, 184, 16, 4, PAPER_WARM);
+    drawStr(18, 180, "TUE 21  TODAY", GxEPD_BLACK);
+  } while (display.nextPage());
+}
+
 // ===================== 口袋先知主页 =====================
 void pageMain() {
   display.setFullWindow();
@@ -460,12 +558,20 @@ void pageMain() {
   do {
     display.fillScreen(GxEPD_BLACK);
 
-    drawPocketProphetRings();
+    drawGfxText(12, 27, &FreeSansBoldOblique12pt7b, "POCKET", PAPER_WARM);
+    drawStr(135, 12, "TUE 21", GxEPD_WHITE);
+    display.drawFastHLine(12, 39, 176, PAPER_WARM);
 
-    drawGfxText(28, 94, &FreeSansBoldOblique12pt7b, "The Pocket", GxEPD_WHITE);
-    drawGfxText(17, 136, &FreeSansBold24pt7b, "Prophet", GxEPD_WHITE);
-    display.fillTriangle(184, 98, 194, 105, 184, 112, GxEPD_WHITE);
-    display.drawBitmap(40, 148, zhPocketProphet, 120, 32, GxEPD_WHITE);
+    drawGfxText(12, 90, &FreeSansBold24pt7b, "Hello", GxEPD_WHITE);
+    drawGfxText(12, 119, &FreeSansBoldOblique12pt7b, "July 21, 2026", PAPER_ACCENT);
+
+    display.fillRoundRect(12, 139, 84, 45, 7, PAPER_WARM);
+    drawStr(21, 148, "CALENDAR", GxEPD_BLACK);
+    drawStrBig(21, 163, "21", 1, GxEPD_BLACK);
+
+    display.drawRoundRect(104, 139, 84, 45, 7, GxEPD_WHITE);
+    drawStr(113, 148, "DEEPSEEK", GxEPD_WHITE);
+    drawStr(113, 166, "36.8 CNY", PAPER_ACCENT);
 
   } while (display.nextPage());
 }
@@ -549,12 +655,38 @@ void pageAI() {
     drawGfxText(70, 33, &FreeSansBoldOblique12pt7b, "AI ORACLE", GxEPD_WHITE);
     display.drawFastHLine(12, 48, 176, GxEPD_WHITE);
 
-    display.fillRoundRect(24, 72, 152, 70, 9, GxEPD_WHITE);
-    display.fillTriangle(70, 141, 92, 141, 74, 160, GxEPD_WHITE);
+    display.fillRoundRect(24, 72, 152, 70, 9, PAPER_WARM);
+    display.fillTriangle(70, 141, 92, 141, 74, 160, PAPER_WARM);
     drawCenteredGfxText(122, &FreeSansBold24pt7b, "ASK", GxEPD_BLACK);
 
     drawStr(42, 172, "MODEL SLOT READY", GxEPD_WHITE);
     drawStr(62, 186, "OFFLINE UI", GxEPD_WHITE);
+  } while (display.nextPage());
+}
+
+void pageDeepSeek() {
+  display.setFullWindow();
+  display.firstPage();
+  do {
+    display.fillScreen(GxEPD_BLACK);
+
+    drawGfxText(12, 30, &FreeSansBoldOblique12pt7b, "DEEPSEEK", PAPER_WARM);
+    drawStr(133, 16, "OFFLINE", PAPER_ACCENT);
+    display.drawFastHLine(12, 42, 176, PAPER_WARM);
+
+    drawStr(14, 55, "BALANCE", GxEPD_WHITE);
+    drawStrBig(14, 72, "36.8", 2, GxEPD_WHITE);
+    drawStr(88, 85, "CNY", PAPER_WARM);
+
+    drawDonutGauge(150, 87, 61);
+    drawStr(126, 128, "USED 61%", GxEPD_WHITE);
+
+    drawStr(14, 118, "KEY sk-****7cf7", GxEPD_WHITE);
+    drawStr(14, 136, "7D TOKEN USE", PAPER_WARM);
+    drawBarChart(16, 148, 168, 28, deepseekUsageBars, sizeof(deepseekUsageBars));
+
+    drawStr(14, 188, "TOKENS 1.28M", GxEPD_WHITE);
+    drawStr(130, 188, "REQ 186", PAPER_ACCENT);
   } while (display.nextPage());
 }
 
@@ -599,33 +731,67 @@ void pageAbout() {
 }
 
 uint8_t currentPage = 0;
-void (*pages[])() = {pageMain, pageDice, pageLiuYao, pageAstro, pageWeather, pageAI, pageAbout};
+void (*pages[])() = {pageMain, pageCalendar, pageDeepSeek};
+const char *pageNames[] = {"HOME", "CALENDAR", "DEEPSEEK"};
 const uint8_t pageCount = sizeof(pages) / sizeof(pages[0]);
+
+void showCurrentPage() {
+  Serial.printf("Rendering page %u/%u: %s\r\n", currentPage + 1, pageCount, pageNames[currentPage]);
+  pages[currentPage]();
+  Serial.printf("Page settled: %s\r\n", pageNames[currentPage]);
+}
 
 void nextPage() {
   currentPage = (currentPage + 1) % pageCount;
-  pages[currentPage]();
+  showCurrentPage();
 }
 
-bool btnLast = HIGH;
-unsigned long lastPress = 0;
+void waitForButtonRelease() {
+  const unsigned long start = millis();
+  while (digitalRead(BTN_NEXT) == LOW && millis() - start < 8000) {
+    delay(20);
+  }
+  delay(120);
+}
+
+bool rawButtonLast = HIGH;
+bool stableButton = HIGH;
+bool buttonArmed = true;
+unsigned long buttonChangedAt = 0;
+unsigned long lastPageAt = 0;
 
 void setup() {
   Serial.begin(115200); delay(100);
   pinMode(BTN_NEXT, INPUT_PULLUP);
-  SPI.begin(PIN_CLK, -1, PIN_MOSI, -1);
-  display.init(115200, true, 10, false);
-  display.setRotation(4);
+  display.init();
+  display.setRotation(PAPER_SCREEN_ROTATION);
   randomSeed(esp_random() ^ micros());
-  pageMain();
+  showCurrentPage();
 }
 
 void loop() {
-  bool btn = digitalRead(BTN_NEXT);
-  if (btn == LOW && btnLast == HIGH && millis() - lastPress > 300) {
-    lastPress = millis();
-    nextPage();
+  const bool rawButton = digitalRead(BTN_NEXT);
+  const unsigned long now = millis();
+
+  if (rawButton != rawButtonLast) {
+    rawButtonLast = rawButton;
+    buttonChangedAt = now;
   }
-  btnLast = btn;
+
+  if (now - buttonChangedAt >= 80 && rawButton != stableButton) {
+    stableButton = rawButton;
+    if (stableButton == HIGH) {
+      buttonArmed = true;
+    } else if (buttonArmed && now - lastPageAt > 1200) {
+      buttonArmed = false;
+      lastPageAt = now;
+      nextPage();
+      waitForButtonRelease();
+      rawButtonLast = HIGH;
+      stableButton = HIGH;
+      buttonChangedAt = millis();
+    }
+  }
+
   delay(20);
 }
