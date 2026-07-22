@@ -510,11 +510,36 @@ void drawCalendarDay(int16_t x, int16_t y, uint8_t day, bool today) {
   snprintf(dayText, sizeof(dayText), "%u", day);
 
   if (today) {
-    display.fillRoundRect(x - 3, y - 4, 23, 20, 5, PAPER_ACCENT);
+    display.fillRoundRect(x - 7, y - 5, 31, 22, 5, PAPER_ACCENT);
     drawStr(x + (day < 10 ? 5 : 0), y, dayText, GxEPD_WHITE);
   } else {
     drawStr(x + (day < 10 ? 5 : 0), y, dayText, GxEPD_BLACK);
   }
+}
+
+void drawSunCloud(int16_t x, int16_t y) {
+  display.fillCircle(x + 20, y + 19, 16, PAPER_WARM);
+  for (uint8_t i = 0; i < 8; i++) {
+    const float angle = i * PI / 4.0f;
+    display.drawLine(x + 20 + cosf(angle) * 22, y + 19 + sinf(angle) * 22,
+                     x + 20 + cosf(angle) * 28, y + 19 + sinf(angle) * 28, PAPER_WARM);
+  }
+  display.fillCircle(x + 38, y + 30, 13, GxEPD_WHITE);
+  display.fillCircle(x + 54, y + 25, 18, GxEPD_WHITE);
+  display.fillCircle(x + 72, y + 32, 12, GxEPD_WHITE);
+  display.drawCircle(x + 38, y + 30, 13, GxEPD_BLACK);
+  display.drawCircle(x + 54, y + 25, 18, GxEPD_BLACK);
+  display.drawCircle(x + 72, y + 32, 12, GxEPD_BLACK);
+  display.fillRect(x + 34, y + 31, 43, 15, GxEPD_WHITE);
+  display.drawFastHLine(x + 34, y + 46, 43, GxEPD_BLACK);
+}
+
+void drawPageChrome(const char *section, const char *pageNumber) {
+  drawStr(16, 12, "POCKET DESK", GxEPD_BLACK);
+  drawStr(160, 12, section, PAPER_ACCENT);
+  drawStr(348, 12, pageNumber, GxEPD_BLACK);
+  display.drawFastHLine(16, 31, 384, GxEPD_BLACK);
+  display.fillRect(16, 29, 68, 4, PAPER_WARM);
 }
 
 void pageCalendar() {
@@ -528,26 +553,35 @@ void pageCalendar() {
   do {
     display.fillScreen(GxEPD_WHITE);
 
-    display.fillRect(0, 0, 200, 49, GxEPD_BLACK);
-    drawGfxText(12, 30, &FreeSansBoldOblique12pt7b, "JUL", PAPER_WARM);
-    drawGfxText(70, 31, &FreeSansBold18pt7b, "2026", GxEPD_WHITE);
-    display.fillCircle(181, 24, 7, PAPER_ACCENT);
+    drawPageChrome("CALENDAR", "02 / 04");
+    drawGfxText(16, 67, &FreeSansBold18pt7b, "JULY", GxEPD_BLACK);
+    drawGfxText(111, 67, &FreeSansBoldOblique12pt7b, "2026", PAPER_ACCENT);
+    drawGfxText(300, 68, &FreeSansBold18pt7b, "09:42", GxEPD_BLACK);
+    drawStr(300, 75, "TUE / BEIJING", PAPER_ACCENT);
+
+    display.fillRoundRect(286, 96, 114, 95, 8, GxEPD_BLACK);
+    drawSunCloud(302, 105);
+    drawGfxText(302, 172, &FreeSansBold18pt7b, "24C", GxEPD_WHITE);
+    drawStr(353, 155, "SUNNY", PAPER_WARM);
+    drawStr(302, 178, "18 / 27C", GxEPD_WHITE);
 
     for (uint8_t column = 0; column < 7; column++) {
       uint16_t color = (column == 0 || column == 6) ? PAPER_ACCENT : GxEPD_BLACK;
-      drawStr(10 + column * 27, 58, weekdays[column], color);
+      drawStr(27 + column * 36, 84, weekdays[column], color);
     }
-    display.drawFastHLine(8, 75, 184, PAPER_WARM);
+    display.drawFastHLine(16, 101, 252, PAPER_WARM);
 
     for (uint8_t day = 1; day <= daysInMonth; day++) {
       const uint8_t cell = firstWeekday + day - 1;
       const uint8_t column = cell % 7;
       const uint8_t row = cell / 7;
-      drawCalendarDay(8 + column * 27, 82 + row * 22, day, day == today);
+      drawCalendarDay(20 + column * 36, 110 + row * 22, day, day == today);
     }
 
-    display.fillRoundRect(8, 178, 184, 16, 4, PAPER_WARM);
-    drawStr(18, 180, "TUE 21  TODAY", GxEPD_BLACK);
+    display.fillRoundRect(16, 218, 384, 15, 3, PAPER_WARM);
+    drawStr(24, 219, "TODAY / TUE 21", GxEPD_BLACK);
+    drawStr(206, 219, "NO EVENTS", GxEPD_BLACK);
+    drawStr(328, 219, "WEEK 30", GxEPD_BLACK);
   } while (display.nextPage());
 }
 
@@ -556,22 +590,27 @@ void pageMain() {
   display.setFullWindow();
   display.firstPage();
   do {
-    display.fillScreen(GxEPD_BLACK);
+    display.fillScreen(GxEPD_WHITE);
 
-    drawGfxText(12, 27, &FreeSansBoldOblique12pt7b, "POCKET", PAPER_WARM);
-    drawStr(135, 12, "TUE 21", GxEPD_WHITE);
-    display.drawFastHLine(12, 39, 176, PAPER_WARM);
+    drawPageChrome("HOME", "01 / 04");
+    drawGfxText(16, 78, &FreeSansBold24pt7b, "Hello.", GxEPD_BLACK);
+    drawGfxText(18, 108, &FreeSansBoldOblique12pt7b, "Make something", PAPER_ACCENT);
+    drawGfxText(18, 135, &FreeSansBoldOblique12pt7b, "useful today.", PAPER_ACCENT);
+    drawStr(18, 151, "TUESDAY / JULY 21, 2026", GxEPD_BLACK);
 
-    drawGfxText(12, 90, &FreeSansBold24pt7b, "Hello", GxEPD_WHITE);
-    drawGfxText(12, 119, &FreeSansBoldOblique12pt7b, "July 21, 2026", PAPER_ACCENT);
+    // Geometric desk-scene illustration using the panel's four native colors.
+    display.fillCircle(318, 91, 50, PAPER_WARM);
+    display.fillCircle(318, 91, 31, GxEPD_WHITE);
+    display.fillTriangle(234, 187, 316, 69, 396, 187, PAPER_ACCENT);
+    display.fillTriangle(265, 187, 316, 111, 368, 187, GxEPD_BLACK);
+    display.fillCircle(316, 150, 12, PAPER_WARM);
+    display.fillRect(220, 187, 180, 5, GxEPD_BLACK);
 
-    display.fillRoundRect(12, 139, 84, 45, 7, PAPER_WARM);
-    drawStr(21, 148, "CALENDAR", GxEPD_BLACK);
-    drawStrBig(21, 163, "21", 1, GxEPD_BLACK);
-
-    display.drawRoundRect(104, 139, 84, 45, 7, GxEPD_WHITE);
-    drawStr(113, 148, "DEEPSEEK", GxEPD_WHITE);
-    drawStr(113, 166, "36.8 CNY", PAPER_ACCENT);
+    display.drawRoundRect(16, 178, 178, 46, 6, GxEPD_BLACK);
+    drawStr(28, 187, "09:42", GxEPD_BLACK);
+    drawStr(98, 187, "24C SUNNY", PAPER_ACCENT);
+    drawStr(28, 205, "AI SERVICES / 3", GxEPD_BLACK);
+    display.fillCircle(174, 207, 5, PAPER_WARM);
 
   } while (display.nextPage());
 }
@@ -664,29 +703,87 @@ void pageAI() {
   } while (display.nextPage());
 }
 
-void pageDeepSeek() {
+struct AIService {
+  const char *name;
+  const char *value;
+  const char *detail;
+  uint8_t percent;
+  uint16_t color;
+  bool enabled;
+};
+
+static const AIService aiServices[] = {
+  {"DEEPSEEK", "36.80 CNY", "BALANCE / USED 61%", 61, PAPER_ACCENT, true},
+  {"CODEX", "43% WEEKLY", "RESET IN 3D 12H", 43, GxEPD_BLACK, true},
+  {"CLAUDE", "18% SESSION", "RESET AT 14:00", 18, PAPER_WARM, true},
+};
+
+void drawAIServiceRow(int16_t y, const AIService &service) {
+  drawStr(22, y, service.name, service.color);
+  drawStr(125, y, service.value, GxEPD_BLACK);
+  drawStr(286, y, service.detail, GxEPD_BLACK);
+
+  display.drawRoundRect(22, y + 18, 372, 12, 5, GxEPD_BLACK);
+  const int16_t fillWidth = (368 * service.percent) / 100;
+  if (fillWidth > 0) display.fillRoundRect(24, y + 20, fillWidth, 8, 4, service.color);
+}
+
+void pageAIUsage() {
   display.setFullWindow();
   display.firstPage();
   do {
-    display.fillScreen(GxEPD_BLACK);
+    display.fillScreen(GxEPD_WHITE);
 
-    drawGfxText(12, 30, &FreeSansBoldOblique12pt7b, "DEEPSEEK", PAPER_WARM);
-    drawStr(133, 16, "OFFLINE", PAPER_ACCENT);
-    display.drawFastHLine(12, 42, 176, PAPER_WARM);
+    drawPageChrome("AI USAGE", "03 / 04");
+    drawGfxText(16, 67, &FreeSansBold18pt7b, "Your models", GxEPD_BLACK);
+    drawStr(290, 51, "UPDATED / 09:40", PAPER_ACCENT);
 
-    drawStr(14, 55, "BALANCE", GxEPD_WHITE);
-    drawStrBig(14, 72, "36.8", 2, GxEPD_WHITE);
-    drawStr(88, 85, "CNY", PAPER_WARM);
+    uint8_t visible = 0;
+    for (const AIService &service : aiServices) {
+      if (!service.enabled) continue;
+      drawAIServiceRow(82 + visible * 47, service);
+      visible++;
+    }
 
-    drawDonutGauge(150, 87, 61);
-    drawStr(126, 128, "USED 61%", GxEPD_WHITE);
+    display.fillRect(16, 218, 384, 15, GxEPD_BLACK);
+    drawStr(24, 219, "7D TOKENS 1.28M", GxEPD_WHITE);
+    drawStr(226, 219, "REQUESTS 186", PAPER_WARM);
+  } while (display.nextPage());
+}
 
-    drawStr(14, 118, "KEY sk-****7cf7", GxEPD_WHITE);
-    drawStr(14, 136, "7D TOKEN USE", PAPER_WARM);
-    drawBarChart(16, 148, 168, 28, deepseekUsageBars, sizeof(deepseekUsageBars));
+void pageFriday() {
+  static constexpr uint8_t weekday = 2; // Tuesday, 0 = Sunday.
+  static const char *weekdayNames[] = {"SUNDAY", "MONDAY", "TUESDAY", "WEDNESDAY", "THURSDAY", "FRIDAY", "SATURDAY"};
+  const bool isFriday = weekday == 5;
+  const uint8_t daysToFriday = (5 + 7 - weekday) % 7;
 
-    drawStr(14, 188, "TOKENS 1.28M", GxEPD_WHITE);
-    drawStr(130, 188, "REQ 186", PAPER_ACCENT);
+  display.setFullWindow();
+  display.firstPage();
+  do {
+    display.fillScreen(GxEPD_WHITE);
+    drawPageChrome("FRIDAY CHECK", "04 / 04");
+
+    display.fillCircle(341, 131, 70, PAPER_WARM);
+    display.fillCircle(341, 131, 46, GxEPD_WHITE);
+    display.fillTriangle(288, 189, 341, 73, 396, 189, PAPER_ACCENT);
+    display.fillTriangle(311, 189, 341, 122, 374, 189, GxEPD_BLACK);
+
+    drawStr(18, 51, "IS IT FRIDAY?", PAPER_ACCENT);
+    if (isFriday) {
+      drawGfxText(16, 112, &FreeSansBold24pt7b, "YES.", PAPER_ACCENT);
+      drawGfxText(16, 154, &FreeSansBold18pt7b, "IT'S FRIDAY.", GxEPD_BLACK);
+      drawStr(18, 174, "LEAVE ON TIME.", GxEPD_BLACK);
+    } else {
+      drawGfxText(16, 112, &FreeSansBold24pt7b, "NOT YET.", GxEPD_BLACK);
+      char countdown[24];
+      snprintf(countdown, sizeof(countdown), "%u DAYS TO GO.", daysToFriday);
+      drawGfxText(18, 154, &FreeSansBoldOblique12pt7b, countdown, PAPER_ACCENT);
+      drawStr(18, 174, weekdayNames[weekday], GxEPD_BLACK);
+    }
+
+    display.fillRect(16, 218, 384, 15, PAPER_WARM);
+    drawStr(24, 219, "JULY 21 / WEEK 30", GxEPD_BLACK);
+    drawStr(320, 219, "09:42", GxEPD_BLACK);
   } while (display.nextPage());
 }
 
@@ -731,8 +828,8 @@ void pageAbout() {
 }
 
 uint8_t currentPage = 0;
-void (*pages[])() = {pageMain, pageCalendar, pageDeepSeek};
-const char *pageNames[] = {"HOME", "CALENDAR", "DEEPSEEK"};
+void (*pages[])() = {pageMain, pageCalendar, pageAIUsage, pageFriday};
+const char *pageNames[] = {"HOME", "CALENDAR", "AI_USAGE", "FRIDAY_CHECK"};
 const uint8_t pageCount = sizeof(pages) / sizeof(pages[0]);
 
 void showCurrentPage() {

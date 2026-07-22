@@ -422,11 +422,8 @@ void EPD_3IN7G_Display(const UBYTE *Image)
     Height = EPD_3IN7G_HEIGHT;
 
     EPD_3IN7G_SendCommand(0x10);
-    for (UWORD j = 0; j < Height; j++) {
-        for (UWORD i = 0; i < Width; i++) {
-            EPD_3IN7G_SendData(Image[i + j * Width]);
-        }
-    }
+    DEV_Digital_Write(EPD_DC_PIN, 1);
+    DEV_SPI_Write_nByte(Image, (UDOUBLE)Width * Height);
 
     EPD_3IN7G_TurnOnDisplay();
 }
